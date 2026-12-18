@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lot 3D viewer · stallmapper</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <canvas id="scene"></canvas>
+
+    <header id="topbar">
+      <div class="title">
+        <strong id="lot-title">Parking lot</strong>
+        <span id="lot-sub" class="muted"></span>
+      </div>
+      <div id="summary" class="chips"></div>
+      <div class="actions">
+        <label class="btn ghost" title="Open a lot_scene.json from disk">
+          Open JSON<input id="file-input" type="file" accept=".json,application/json" hidden>
+        </label>
+        <button id="btn-export" class="btn ghost" title="Download the scene with your edits">Export JSON</button>
+        <button id="btn-reset" class="btn ghost" title="Discard local edits">Reset edits</button>
+      </div>
+    </header>
+
+    <aside id="legend" class="card">
+      <div class="card-title">Stall types</div>
+      <div id="legend-types"></div>
+      <div class="sep"></div>
+      <label class="row"><input type="checkbox" id="opt-review"> Highlight needs-review</label>
+      <label class="row"><input type="checkbox" id="opt-cars" checked> Show vehicles</label>
+      <label class="row"><input type="checkbox" id="opt-ground" checked> Show orthophoto</label>
+      <label class="row">Colour by
+        <select id="opt-color">
+          <option value="type">Stall type</option>
+          <option value="occupancy">Occupancy</option>
+          <option value="confidence">Confidence</option>
+        </select>
+      </label>
+      <div class="sep"></div>
+      <div class="muted small" id="attribution"></div>
+    </aside>
+
+    <aside id="panel" class="card hidden" aria-live="polite">
+      <div class="panel-head">
+        <div>
+          <div class="stall-id" id="p-id">S-000</div>
+          <div class="muted small" id="p-sub"></div>
+        </div>
+        <button class="icon" id="p-close" title="Close (Esc)">×</button>
+      </div>
+
+      <div class="kv">
+        <span>Type</span><span id="p-type" class="badge"></span>
+        <span>Status</span><span id="p-occ"></span>
+        <span>Confidence</span>
+        <span><span class="bar"><span id="p-conf-bar"></span></span> <span id="p-conf"></span></span>
+        <span>Detection</span><span id="p-status" class="small"></span>
+        <span>Flags</span><span id="p-flags" class="small"></span>
+      </div>
+
+      <div class="section-title">Parker</div>
+      <div id="p-parker"></div>
+
+      <div class="section-title">Stall type</div>
+      <div class="type-buttons" id="p-types"></div>
+
+      <div class="section-title">Assign parker</div>
+      <form id="p-form" autocomplete="off">
+        <input name="name" placeholder="Name" required>
+        <input name="plate" placeholder="Plate">
+        <input name="unit_or_pass" placeholder="Unit / pass">
+        <select name="category">
+          <option value="resident">resident</option>
+          <option value="visitor">visitor</option>
+          <option value="staff">staff</option>
+          <option value="event">event</option>
+          <option value="ev">ev</option>
+          <option value="other">other</option>
+        </select>
+        <input name="since" type="datetime-local" title="Since">
+        <input name="until" type="datetime-local" title="Until (optional)">
+        <div class="form-actions">
+          <button type="submit" class="btn primary">Assign</button>
+          <button type="button" id="p-clear" class="btn danger">Clear parker</button>
+          <button type="button" id="p-toggle-occ" class="btn ghost">Toggle occupied</button>
+        </div>
+      </form>
+    </aside>
+
+    <div id="tooltip" class="hidden"></div>
+    <div id="status" class="muted small">Loading scene…</div>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

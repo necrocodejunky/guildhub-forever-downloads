@@ -1,0 +1,111 @@
+# stallmapper configuration. Relative paths resolve against this file's folder.
+# Everything here uses free / open data. Check each provider's terms of use before bulk use.
+
+aoi:
+  bbox: null                # set automatically from the geocoded address (min_lon, min_lat, max_lon, max_lat)
+  search_radius_m: 150      # look for parking lots within this radius of the address
+  all_lots: false           # false = only the lot containing / nearest the address
+  lot_ids: []               # optional: force specific OSM lots, e.g. ["way/123456789"]
+
+geocoder:                   # OpenStreetMap Nominatim (policy: real contact in UA, <= 1 req/s, cache)
+  url: https://nominatim.openstreetmap.org/search
+  user_agent: "stallmapper/0.1 (contact: you@example.com)"   # <-- PUT YOUR OWN CONTACT HERE
+  min_interval_s: 1.1
+  country_codes: ca         # bias results to Canada; set null for worldwide
+  cache_dir: cache/geocode
+
+osm:                        # Overpass API: amenity=parking, amenity=parking_space
+  enabled: true
+  overpass_url: https://overpass-api.de/api/interpreter
+  timeout_s: 90
+  user_agent: "stallmapper/0.1 (open-source parking research)"
+
+# Public municipal GIS layers (ArcGIS REST FeatureServer/MapServer layer, or OGC WFS).
+# role: lot_boundary | parcel | zoning | parking_space
+gis_layers:
+  - name: municipal_parking_lots
+    kind: arcgis
+    url: "https://<your-municipality-gis>/arcgis/rest/services/<Service>/FeatureServer/0"   # placeholder
+    role: lot_boundary
+    where: "1=1"
+    enabled: false
+  - name: municipal_parcels_wfs
+    kind: wfs
+    url: "https://<your-geoserver>/geoserver/wfs"                                           # placeholder
+    type_name: "workspace:parcels"
+    role: parcel
+    enabled: false
+
+imagery:
+  target_gsd_m: 0.10          # resample chips to ~10 cm/px (never far finer than the source's native GSD)
+  max_acceptable_gsd_m: 0.15  # warn + down-weight confidence when effective GSD is coarser than 15 cm/px
+  cache_dir: cache/tiles      # tiles / exports are cached on disk and reused
+  request_delay_s: 0.05
+  pad_m: 15
+  sources:                    # tried in descending priority; the first that meets the GSD limit wins
+    # Provincial / municipal orthophoto (best: 5-15 cm in many Canadian cities).
+    # Nova Scotia: find the current imagery service on the GeoNOVA portal (geonova.novascotia.ca) and
+    # paste its ArcGIS ImageServer/MapServer URL here. Placeholder only, not a working URL.
+    - name: provincial_orthophoto
+      kind: arcgis_export
+      url: "https://<provincial-gis-host>/arcgis/rest/services/<Imagery>/ImageServer"
+      native_gsd_m: 0.10
+      attribution: "Province of Nova Scotia (GeoNOVA)"
+      priority: 30
+      enabled: false
+    # Generic OGC WMS orthophoto.
+    - name: municipal_wms
+      kind: wms
+      url: "https://<municipal-gis-host>/wms"
+      layers: "orthophoto_2024"
+      wms_version: "1.3.0"
+      image_format: image/jpeg
+      priority: 20
+      enabled: false
+    # A local GeoTIFF orthophoto you downloaded from an open-data portal.
+    - name: local_orthophoto
+      kind: geotiff
+      url: data/orthophoto.tif
+      priority: 40
+      enabled: false
+    # Standard free aerial XYZ layer (Esri World Imagery). Free to view with attribution; read Esri's
+    # terms before any bulk / commercial use. GSD varies by area (often 30-60 cm outside cities).
+    - name: esri_world_imagery
+      kind: xyz
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+      max_zoom: 20
+      attribution: "Esri, Maxar, Earthstar Geographics, and the GIS User Community"
+      priority: 10
+      enabled: true
+
+grid:
+  layouts:                  # widths/depths in metres; 0 = parallel (along-curb length 6.0-7.0 m)
+    - { angle_deg: 90, width_m: [2.4, 2.7], depth_m: [5.0, 6.0] }
+    - { angle_deg: 60, width_m: [2.4, 2.7], depth_m: [5.0, 6.0] }
+    - { angle_deg: 45, width_m: [2.4, 2.7], depth_m: [5.0, 6.0] }
+    - { angle_deg: 0,  width_m: [6.0, 7.0], depth_m: [2.3, 2.8] }
+  min_aisle_m: 6.0
+  min_stalls_per_row: 3
+  divider_search_frac: 0.22
+  min_divider_snr: 2.0
+  min_visible_fraction: 0.55
+  max_row_residual_m: 0.15
+  max_interior_paint: 0.25
+
+vision:
+  vehicle_detector: heuristic   # yolo | heuristic | none  (yolo needs: pip install ultralytics torch)
+  yolo_model: yolo11n-obb.pt    # DOTA-trained aerial OBB model ('small vehicle', 'large vehicle')
+  yolo_conf: 0.25
+  segmenter: color              # segformer | color | none
+  segformer_model: nvidia/segformer-b0-finetuned-ade-512-512
+  device: cpu                   # or cuda:0
+
+scoring:
+  review_threshold: 0.85        # stalls below this go to 03_review/needs_review.gpkg
+  lot_flag_fraction: 0.15       # a lot goes to review if more than 15% of its stalls are flagged
+  weights: { resolution: 0.15, contrast: 0.25, grid_residual: 0.25, occlusion: 0.20, cross_validation: 0.15 }
+
+output:
+  workspace: out                # out/<address-slug>/{01_priors,01_imagery,02_detections,03_review,04_verified,05_scene}
+  write_geojson: true
+  auto_verify: false            # true = lots passing every check are appended to 04_verified (append-only)

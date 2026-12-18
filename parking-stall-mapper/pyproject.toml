@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stallmapper"
+version = "0.1.0"
+description = "Hybrid CV + geometric-prior parking stall detection, mapping and QA (free/open-source stack)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "opencv-python-headless>=4.8",
+    "shapely>=2.0",
+    "geopandas>=0.14",
+    "pyogrio>=0.7",
+    "pyproj>=3.6",
+    "rasterio>=1.3",
+    "mercantile>=1.2",
+    "requests>=2.31",
+    "pydantic>=2.5",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+# Vehicle / occlusion detection (Ultralytics is AGPL-3.0; free and open source).
+vision = ["torch>=2.1", "ultralytics>=8.1"]
+# Optional paved-surface segmentation.
+segmentation = ["torch>=2.1", "transformers>=4.38", "pillow>=10"]
+osm = ["osmnx>=1.9"]
+dev = ["pytest>=7.4"]
+
+[project.scripts]
+stallmapper = "stallmapper.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+stallmapper = ["web/*"]
