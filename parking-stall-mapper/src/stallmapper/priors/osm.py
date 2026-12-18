@@ -90,20 +90,79 @@ def parse_overpass(data: dict) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
     return lots_gdf, spaces_gdf
 
 
+def osm_api_to_overpass(xml_text: str) -> dict:
+    """Convert an OSM API 0.6 /map XML response into Overpass-style JSON elements (ways and
+    multipolygon relations with inline geometry), keeping only parking features."""
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(xml_text)
+    nodes = {n.get("id"): (float(n.get("lon")), float(n.get("lat"))) for n in root.iter("node")
+             if n.get("lon") is not None}
+    ways_geom, elements = {}, []
+
+    def tags(el):
+        return {t.get("k"): t.get("v") for t in el.findall("tag")}
+
+    for w in root.iter("way"):
+        geom = [{"lon": nodes[nd.get("ref")][0], "lat": nodes[nd.get("ref")][1]}
+                for nd in w.findall("nd") if nd.get("ref") in nodes]
+        ways_geom[w.get("id")] = geom
+        tg = tags(w)
+        if tg.get("amenity") in ("parking", "parking_space"):
+            elements.append({"type": "way", "id": int(w.get("id")), "tags": tg, "geometry": geom})
+    for n in root.iter("node"):
+        tg = tags(n)
+        if tg.get("amenity") == "parking_space" and n.get("lon") is not None:
+            elements.append({"type": "node", "id": int(n.get("id")), "tags": tg,
+                             "lon": float(n.get("lon")), "lat": float(n.get("lat"))})
+    for rel in root.iter("relation"):
+        tg = tags(rel)
+        if tg.get("amenity") == "parking" and tg.get("type") == "multipolygon":
+            members = [{"type": "way", "role": m.get("role") or "outer",
+                        "geometry": ways_geom.get(m.get("ref"), [])}
+                       for m in rel.findall("member") if m.get("type") == "way"]
+            elements.append({"type": "relation", "id": int(rel.get("id")), "tags": tg, "members": members})
+    return {"elements": elements}
+
+
+def _fetch_overpass(bbox, cfg: OSMConfig) -> dict:
+    q = build_query(bbox, cfg.timeout_s)
+    last = None
+    for url in [cfg.overpass_url, *cfg.overpass_mirrors]:
+        try:
+            log.info("Querying Overpass (%s) for parking in %s", url, bbox)
+            r = requests.post(url, data={"data": q}, headers={"User-Agent": cfg.user_agent},
+                              timeout=cfg.timeout_s + 30)
+            r.raise_for_status()
+            return r.json()
+        except Exception as exc:  # overloaded / blocked mirror: try the next one
+            log.warning("Overpass %s failed: %s", url, exc)
+            last = exc
+    raise RuntimeError(f"all Overpass endpoints failed ({last})")
+
+
+def _fetch_osm_api(bbox, cfg: OSMConfig) -> dict:
+    """Fallback: the main OSM API's /map call (bbox must stay under 0.25 deg^2 and 50k nodes)."""
+    w, s, e, n = bbox
+    log.info("Falling back to the OSM API (%s) for parking in %s", cfg.osm_api_url, bbox)
+    r = requests.get(f"{cfg.osm_api_url.rstrip('/')}/map", params={"bbox": f"{w},{s},{e},{n}"},
+                     headers={"User-Agent": cfg.user_agent}, timeout=cfg.timeout_s)
+    r.raise_for_status()
+    return osm_api_to_overpass(r.text)
+
+
 def fetch_osm_parking(
     bbox: tuple[float, float, float, float], cfg: OSMConfig
 ) -> tuple[gpd.GeoDataFrame, gpd.GeoDataFrame]:
-    """Return (lots, parking_spaces) in EPSG:4326."""
-    q = build_query(bbox, cfg.timeout_s)
-    log.info("Querying Overpass for parking in %s", bbox)
-    r = requests.post(
-        cfg.overpass_url,
-        data={"data": q},
-        headers={"User-Agent": cfg.user_agent},
-        timeout=cfg.timeout_s + 30,
-    )
-    r.raise_for_status()
-    lots, spaces = parse_overpass(r.json())
+    """Return (lots, parking_spaces) in EPSG:4326: Overpass (with mirrors), then the OSM API."""
+    try:
+        data = _fetch_overpass(bbox, cfg)
+    except Exception as exc:
+        if not cfg.osm_api_fallback:
+            raise
+        log.warning("%s; trying the OSM API instead", exc)
+        data = _fetch_osm_api(bbox, cfg)
+    lots, spaces = parse_overpass(data)
     # Keep only surface lots (multi-storey/underground are not visible from above).
     if len(lots):
         hidden = lots["parking"].isin(["underground", "multi-storey"])

@@ -17,6 +17,9 @@ geocoder:                   # OpenStreetMap Nominatim (policy: real contact in U
 osm:                        # Overpass API: amenity=parking, amenity=parking_space
   enabled: true
   overpass_url: https://overpass-api.de/api/interpreter
+  overpass_mirrors: []      # e.g. other public Overpass instances, tried in order if the main one fails
+  osm_api_fallback: true    # if every Overpass endpoint fails, read the same data from the main OSM API
+  osm_api_url: https://api.openstreetmap.org/api/0.6
   timeout_s: 90
   user_agent: "stallmapper/0.1 (open-source parking research)"
 

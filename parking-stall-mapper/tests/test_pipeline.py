@@ -178,3 +178,33 @@ def test_address_pipeline_offline(tmp_path, monkeypatch):
     assert len(scene["stalls"]) >= 72
     assert scene["lots"][0]["capacity_prior"] == 76
     assert (tmp_path / "ws" / "01_priors" / "priors.gpkg").exists()
+
+
+def test_placeholder_tiles_detected():
+    from stallmapper.imagery.sources import _is_placeholder
+    from stallmapper.synthetic import make_synthetic_lot
+
+    blank = np.full((512, 512, 3), 204, np.uint8)
+    assert _is_placeholder([b"same"] * 6, blank)
+    real = make_synthetic_lot().rgb[:512, :512]
+    assert not _is_placeholder([bytes([i]) for i in range(6)], real)
+
+
+def test_osm_api_xml_fallback_parsing():
+    from stallmapper.priors.osm import osm_api_to_overpass
+
+    xml = """<osm><node id="1" lat="44.640" lon="-63.580"/><node id="2" lat="44.640" lon="-63.579"/>
+    <node id="3" lat="44.641" lon="-63.579"/>
+    <way id="9"><nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="1"/>
+      <tag k="amenity" v="parking"/><tag k="capacity" v="12"/></way>
+    <way id="10"><nd ref="1"/><nd ref="2"/><tag k="highway" v="service"/></way></osm>"""
+    lots, spaces = parse_overpass(osm_api_to_overpass(xml))
+    assert list(lots["lot_id"]) == ["osm:way/9"] and lots.loc[0, "capacity"] == 12
+
+
+def test_pitch_estimate_stays_in_range():
+    from stallmapper.grid.fit import _estimate_pitch
+
+    flat = np.r_[np.zeros(50), np.ones(200), np.zeros(50)]  # no periodicity at all
+    p = _estimate_pitch(flat, 20.0, 30.0)
+    assert p is None or 20.0 <= p <= 30.0

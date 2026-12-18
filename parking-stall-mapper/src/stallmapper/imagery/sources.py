@@ -77,9 +77,17 @@ def _format_tile_url(template: str, z: int, x: int, y: int) -> str:
             .replace("{-y}", str((2**z - 1) - y)))
 
 
-def fetch_xyz(src: ImagerySource, bbox_ll, cfg: ImageryConfig, cache: TileCache):
-    lat = (bbox_ll[1] + bbox_ll[3]) / 2
-    z = zoom_for_gsd(cfg.target_gsd_m, lat, src.max_zoom)
+def _is_placeholder(tile_bytes: list[bytes], mosaic: np.ndarray) -> bool:
+    """Tile servers often answer missing deep zooms with 200 + a "no data" picture. Such tiles are
+    byte-identical across the area, or nearly flat."""
+    if len(tile_bytes) >= 4:
+        _, counts = np.unique([hashlib.sha1(b).hexdigest() for b in tile_bytes], return_counts=True)
+        if counts.max() >= 0.6 * len(tile_bytes):
+            return True
+    return float(mosaic.std()) < 4.0
+
+
+def _fetch_xyz_level(src: ImagerySource, bbox_ll, z: int, cfg: ImageryConfig, cache: TileCache):
     tiles = list(mercantile.tiles(*bbox_ll, zooms=z))
     if len(tiles) > 400:
         raise RuntimeError(f"{len(tiles)} tiles needed at z{z}; shrink the AOI or lot")
@@ -89,9 +97,12 @@ def fetch_xyz(src: ImagerySource, bbox_ll, cfg: ImageryConfig, cache: TileCache)
     nx, ny = max(xs) - x0 + 1, max(ys) - y0 + 1
     ts = None
     mosaic = None
+    raw = []
     for t in tiles:
         url = _format_tile_url(src.url, t.z, t.x, t.y)
-        img = _decode(cache.get_or_fetch(src.name, f"{t.z}/{t.x}/{t.y}", "img", url, delay=cfg.request_delay_s))
+        data = cache.get_or_fetch(src.name, f"{t.z}/{t.x}/{t.y}", "img", url, delay=cfg.request_delay_s)
+        raw.append(data)
+        img = _decode(data)
         if ts is None:
             ts = img.shape[0]
             mosaic = np.zeros((ny * ts, nx * ts, 3), np.uint8)
@@ -100,9 +111,25 @@ def fetch_xyz(src: ImagerySource, bbox_ll, cfg: ImageryConfig, cache: TileCache)
     lr = mercantile.xy_bounds(mercantile.Tile(x0 + nx - 1, y0 + ny - 1, z))
     res = (lr.right - ul.left) / (nx * ts)
     transform = Affine(res, 0, ul.left, 0, -res, ul.top)
-    nominal = webmercator_gsd(z, lat, tile_size=256) * (256 / ts) if src.native_gsd_m is None else max(
-        src.native_gsd_m, webmercator_gsd(z, lat))
-    return mosaic, transform, WEB_MERCATOR, nominal
+    return mosaic, transform, ts, raw
+
+
+def fetch_xyz(src: ImagerySource, bbox_ll, cfg: ImageryConfig, cache: TileCache):
+    """Fetch at the zoom that meets the target GSD; if the server only has placeholder tiles
+    there, step down one zoom at a time (up to 4 levels) to the sharpest real imagery."""
+    lat = (bbox_ll[1] + bbox_ll[3]) / 2
+    z0 = zoom_for_gsd(cfg.target_gsd_m, lat, src.max_zoom)
+    for z in range(z0, max(z0 - 5, 0), -1):
+        mosaic, transform, ts, raw = _fetch_xyz_level(src, bbox_ll, z, cfg, cache)
+        if not _is_placeholder(raw, mosaic):
+            if z < z0:
+                log.warning("%s: no imagery at z%d here; using z%d (%.1f cm/px)", src.name, z0, z,
+                            webmercator_gsd(z, lat) * 100)
+            nominal = webmercator_gsd(z, lat, tile_size=256) * (256 / ts)
+            if src.native_gsd_m is not None:
+                nominal = max(src.native_gsd_m, nominal)
+            return mosaic, transform, WEB_MERCATOR, nominal
+    raise RuntimeError(f"{src.name}: only placeholder tiles between z{z0} and z{max(z0 - 4, 1)}")
 
 
 def _bbox_3857(bbox_ll):

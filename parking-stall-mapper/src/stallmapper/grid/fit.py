@@ -143,11 +143,13 @@ def _estimate_pitch(profile: np.ndarray, pmin: float, pmax: float) -> float | No
     ac = ac / (ac[0] + 1e-9)
     lags = np.arange(lo, hi + 1)
     k = int(lags[np.argmax(ac[lo:hi + 1])])
+    off = 0.0
     if 0 < k < len(ac) - 1:
         l, c, r = ac[k - 1], ac[k], ac[k + 1]
         den = l - 2 * c + r
-        return k + (0.5 * (l - r) / den if den != 0 else 0.0)
-    return float(k)
+        if den < 0:  # only a true local maximum gets parabolic refinement
+            off = float(np.clip(0.5 * (l - r) / den, -0.5, 0.5))
+    return float(np.clip(k + off, pmin, pmax))
 
 
 def _fit_row(profile: np.ndarray, valid: np.ndarray, pmin: float, pmax: float,
@@ -159,7 +161,7 @@ def _fit_row(profile: np.ndarray, valid: np.ndarray, pmin: float, pmax: float,
     a, b = idx.min(), idx.max() + 1
     prof = profile[a:b].copy()
     pitch = _estimate_pitch(prof, pmin, pmax)
-    if pitch is None:
+    if pitch is None or not np.isfinite(pitch) or pitch < 2:
         return None
     # local background for SNR
     win = int(max(5, pitch))

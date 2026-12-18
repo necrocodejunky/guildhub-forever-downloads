@@ -43,6 +43,9 @@ class GeocoderConfig(BaseModel):
 class OSMConfig(BaseModel):
     enabled: bool = True
     overpass_url: str = "https://overpass-api.de/api/interpreter"
+    overpass_mirrors: list[str] = Field(default_factory=list, description="Tried in order if the main URL fails")
+    osm_api_fallback: bool = True  # use api.openstreetmap.org /map when every Overpass endpoint fails
+    osm_api_url: str = "https://api.openstreetmap.org/api/0.6"
     timeout_s: int = 90
     user_agent: str = "stallmapper/0.1 (open-source parking research)"
 
