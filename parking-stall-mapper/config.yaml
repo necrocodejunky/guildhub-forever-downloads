@@ -46,15 +46,23 @@ imagery:
   request_delay_s: 0.05
   pad_m: 15
   sources:                    # tried in descending priority; the first that meets the GSD limit wins
-    # Provincial / municipal orthophoto (best: 5-15 cm in many Canadian cities).
-    # Nova Scotia: find the current imagery service on the GeoNOVA portal (geonova.novascotia.ca) and
-    # paste its ArcGIS ImageServer/MapServer URL here. Placeholder only, not a working URL.
+    # Nova Scotia provincial orthophotos (Service Nova Scotia NSODB 1:10,000 colour series), public
+    # cached tile service in Web Mercator. Province-wide; check terms with Service Nova Scotia before
+    # bulk/commercial use. Outside Nova Scotia this source has no tiles and the next source is used.
+    - name: ns_orthophoto_10k
+      kind: xyz
+      url: "https://nsgiwa.novascotia.ca/arcgis/rest/services/BASE/BASE_NSODB_10k_WM84/MapServer/tile/{z}/{y}/{x}"
+      max_zoom: 21
+      attribution: "Service Nova Scotia (NSODB 1:10,000 orthophotos)"
+      priority: 30
+      enabled: true
+    # Other provincial / municipal orthophoto services (ArcGIS ImageServer/MapServer export).
     - name: provincial_orthophoto
       kind: arcgis_export
       url: "https://<provincial-gis-host>/arcgis/rest/services/<Imagery>/ImageServer"
       native_gsd_m: 0.10
-      attribution: "Province of Nova Scotia (GeoNOVA)"
-      priority: 30
+      attribution: ""
+      priority: 25
       enabled: false
     # Generic OGC WMS orthophoto.
     - name: municipal_wms
